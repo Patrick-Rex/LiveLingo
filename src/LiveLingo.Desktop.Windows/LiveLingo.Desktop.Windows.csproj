@@ -17,6 +17,7 @@
     <Content Include="../../tools/model_eval/common.py;../../tools/model_eval/prepare_model.py;../../tools/model_eval/download.py" Link="tools/model_eval/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../runtime-profiles/**/profile.json;../../runtime-profiles/**/requirements.lock" Exclude="../../runtime-profiles/win-x64-whisper/**" Link="runtime-profiles/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../packaging/model-config.example.json" Link="model-config.example.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../scripts/Get-LiveLingoRuntimeProfile.ps1" Link="scripts/Get-LiveLingoRuntimeProfile.ps1" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="ExcludeDistributionSymbols" AfterTargets="ComputeFilesToPublish">
     <ItemGroup>

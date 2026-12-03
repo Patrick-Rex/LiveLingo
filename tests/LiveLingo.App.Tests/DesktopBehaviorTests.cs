@@ -299,7 +299,7 @@ public sealed class DesktopBehaviorTests
         Assert.Equal("更新中 · 译文待更新", new HistoryEntryItem(new(1, partial), () => { }).StatusText);
         await vm.ToggleCommand.ExecuteAsync(null);
         session.Publish(new(vm.SessionId, 1, snapshot with { Identity = new(vm.SessionId, 1, 1, 1) }, "新会话", 0, true));
-        Assert.Equal("等待译文…", vm.OverlayPhrases[^1].Translation);
+        Assert.Null(vm.OverlayPhrases[^1].Translation);
         await vm.CloseAsync();
     }
 

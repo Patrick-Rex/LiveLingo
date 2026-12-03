@@ -33,7 +33,7 @@
 
 v0.2.1 曾因原生增量清单冲突标记为预发布。旧 0.2.5 使用 GitHub API 查前 10 个 Release，正常时能从其中正式发布的更新专用 Release 发现新版，普通安装版本缺少清单会被跳过。旧版遇 403/429 会回退 `latest/download`；新的普通版本只含安装包后，此旧回退会失效，固定专用 Release 离开前 10 项也会影响尚未迁移的旧版。此时等待限流结束重试，或运行新版安装器迁移；不能承诺旧客户端永久自动迁移。先建立并核验专用更新源，再迁移普通发布附件，保留可回退包；新客户端不受旧列表和 latest 路径限制。
 
-Setup.exe 是普通用户唯一安装入口，.NET 缺项由安装器在线补齐，首次使用默认用户目录，明确自定义目录可传 `--installto`。Velopack 使用 current/packages 布局和稳定启动入口。仓库中的安装 PowerShell 保留为高级自动化入口。旧 ZIP 的 app/desktop 不原地转换；先关闭旧版并独立安装，默认 data/settings.json 与模型保持复用。以下第1–7节只描述旧 ZIP 布局，不用于修改 Velopack 的 current 或 packages。
+Setup.exe 是普通用户唯一安装入口，.NET 缺项由安装器在线补齐，首次使用默认用户目录，明确自定义目录可传 `--installto`。Velopack 使用 current/packages 布局和稳定启动入口。仓库中的安装 PowerShell 保留为高级自动化入口。旧 ZIP 的 app/desktop 不原地转换。使用该布局的自定义配置时，先关闭旧版，独立安装后以 --settings 指定原配置。以下第1–7节只描述旧 ZIP 布局，不用于修改 Velopack 的 current 或 packages。
 
 完成托管安装及更新核对、不再需要旧版回退后，可清理旧 desktop、旧 ZIP、解压暂存、验证副本及发布临时目录。仓库启动脚本默认通过托管安装根的 LiveLingo.exe 启动；指定 ApplicationDirectory 时也支持独立发布目录。保留托管安装 packages 中的当前完整包供后续差分还原；模型、Python、共享 Ollama 权重、设置与历史不属于安装残留。
 

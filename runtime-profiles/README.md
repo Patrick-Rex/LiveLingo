@@ -1,6 +1,6 @@
 # Python 运行配置
 
-桌面本地识别使用 Qwen3-ASR 1.7B。首次安装默认使用 CPU。只需准备所选配置，模型权重可在各配置之间共用。CPU、ROCm 和 CUDA 配置共用同一套识别语言选择。每场固定为中文、英语、日语或韩语，首次配置默认日语，切换语言无需另装权重。
+桌面本地识别使用 Qwen3-ASR 1.7B。EXE 版首次启动时会为本地识别预选设备，依赖准备脚本使用相同的检测规则。保存过的配置优先，用户也可在运行环境中手动选择。只需准备所选配置，模型权重可在各配置之间共用。CPU、ROCm 和 CUDA 配置共用同一套识别语言选择。每场固定为中文、英语、日语或韩语，首次配置默认日语，切换语言无需另装权重。
 
 | 配置 | Python x64 | PyTorch | 设备与精度 |
 | --- | --- | --- | --- |
@@ -9,7 +9,9 @@
 | `win-x64-cu128` | 3.13.x | 2.10.0+cu128 | 兼容 CUDA 12.8 的 NVIDIA GPU，支持原生 BF16 时使用 BF16，其余使用 FP16 |
 | `win-x64-cu130` | 3.13.x | 2.10.0+cu130 | 兼容 CUDA 13.0 的 NVIDIA GPU，精度规则与 cu128 相同 |
 
-选择 ROCm 前，请核对显卡、Windows 和驱动。7.2.1 的 AMD 安装说明指定 26.2.2 驱动。AMD、NVIDIA 和 CPU 环境分别安装，按用户选择运行。完整 API 模式可跳过本地环境。[Radeon 兼容表](https://rocm.docs.amd.com/projects/radeon-ryzen/en/docs-7.2.1/docs/compatibility/compatibilityrad/windows/windows_compatibility.html) · [Ryzen 兼容表](https://rocm.docs.amd.com/projects/radeon-ryzen/en/docs-7.2.1/docs/compatibility/compatibilityryz/windows/windows_compatibility.html) · [AMD 安装说明](https://rocm.docs.amd.com/projects/radeon-ryzen/en/docs-7.2.1/docs/install/installrad/windows/install-pytorch.html)
+首次预选先检查 NVIDIA 默认设备的计算能力与驱动版本，依次匹配 CUDA 13.0 和 12.8。若未匹配，再按 ROCm 7.2.1 的 Windows 支持列表核对启用的 AMD 显卡和驱动。无法确认兼容设备时选用 CPU。[NVIDIA 驱动版本表](https://docs.nvidia.com/cuda/archive/13.0.0/cuda-toolkit-release-notes/index.html#cuda-driver)
+
+7.2.1 的 AMD 安装说明指定 26.2.2 驱动。AMD、NVIDIA 和 CPU 环境分别安装，按用户选择运行。完整 API 模式可跳过本地环境。[Radeon 兼容表](https://rocm.docs.amd.com/projects/radeon-ryzen/en/docs-7.2.1/docs/compatibility/compatibilityrad/windows/windows_compatibility.html) · [Ryzen 兼容表](https://rocm.docs.amd.com/projects/radeon-ryzen/en/docs-7.2.1/docs/compatibility/compatibilityryz/windows/windows_compatibility.html) · [AMD 安装说明](https://rocm.docs.amd.com/projects/radeon-ryzen/en/docs-7.2.1/docs/install/installrad/windows/install-pytorch.html)
 
 使用桌面设置中的安装按钮即可准备依赖。开发时也可从仓库根目录创建隔离环境。
 

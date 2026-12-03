@@ -36,14 +36,17 @@ internal static class Program
             verificationData = args[verifyIndex + 1] + ".data";
         }
         var history = new DesktopHistory(verificationData);
+        var previousSettings = settingsIndex < 0 && !File.Exists(settingsPath) ? ManagedSettingsLocation.Find(AppContext.BaseDirectory) : null;
         builder.Services.AddSingleton(history);
         builder.Services.AddSingleton(_ => new DesktopUpdates(packageVersion));
-        builder.Services.AddSingleton<IDesktopEnvironment>(new DesktopEnvironment(AppContext.BaseDirectory));
+        var environment = new DesktopEnvironment(AppContext.BaseDirectory);
+        builder.Services.AddSingleton<IDesktopEnvironment>(environment);
         builder.Services.AddSingleton(new DesktopSession(AppContext.BaseDirectory, history));
         builder.Services.AddSingleton<IDesktopSession>(services => services.GetRequiredService<DesktopSession>());
         builder.Services.AddSingleton<IDesktopSettingsStore>(new DesktopSettingsStore(settingsPath, packageVersion is not null
             ? new DesktopSettings { AsrBackend = ModelBackend.OpenAiCompatible, TranslationBackend = ModelBackend.OpenAiCompatible }
-            : null, legacyPath: settingsIndex < 0 ? @"D:\Soft Ware\LiveLingo\data\settings.json" : null));
+            : null, legacyPath: previousSettings,
+            detectInitialSettings: environment.DetectInitialSettingsAsync));
         using var host = builder.Build();
         return AppBuilder.Configure(() => new DesktopApplication(host, args, restartArguments)).UsePlatformDetect().StartWithClassicDesktopLifetime(args);
     }

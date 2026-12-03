@@ -16,10 +16,32 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not [Environment]::Is64BitProcess) { throw 'Use 64-bit PowerShell.' }
 $resourceRoot = Join-Path $env:LOCALAPPDATA 'LiveLingoData'
-if (-not $PSBoundParameters.ContainsKey('SettingsPath') -and -not (Test-Path -LiteralPath $SettingsPath -PathType Leaf)) {
-    $legacySettingsPath = 'D:\Soft Ware\LiveLingo\data\settings.json'
-    if (Test-Path -LiteralPath $legacySettingsPath -PathType Leaf) { $SettingsPath = $legacySettingsPath }
+
+function Find-ManagedSettings {
+    <# .SYNOPSIS Finds an existing settings file associated with a Velopack installation. #>
+    param([string]$InstallRoot)
+    if ($InstallRoot -notmatch '^[A-Za-z]:[\\/]' -or $InstallRoot.IndexOfAny([IO.Path]::GetInvalidPathChars()) -ge 0) { return }
+    $root = [IO.DirectoryInfo]::new($InstallRoot)
+    if (!(Test-Path -LiteralPath (Join-Path $root.FullName 'Update.exe') -PathType Leaf) -or
+        !(Test-Path -LiteralPath (Join-Path $root.FullName 'current\LiveLingo.Desktop.Windows.exe') -PathType Leaf)) { return }
+    $local = Join-Path $root.FullName 'data\settings.json'
+    if (Test-Path -LiteralPath $local -PathType Leaf) { return $local }
+    if ($root.Parent.Name -eq 'app' -and $root.Parent.Parent) {
+        $adjacent = Join-Path $root.Parent.Parent.FullName 'data\settings.json'
+        if (Test-Path -LiteralPath $adjacent -PathType Leaf) { return $adjacent }
+    }
 }
+
+if ($Component -ne 'DotNet' -and !$PSBoundParameters.ContainsKey('SettingsPath') -and !(Test-Path -LiteralPath $SettingsPath -PathType Leaf)) {
+    $content = [IO.Directory]::GetParent($PSScriptRoot)
+    $found = if ($content.Name -eq 'current') { Find-ManagedSettings $content.Parent.FullName }
+    if (!$found) {
+        $registration = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\LiveLingo' -ErrorAction SilentlyContinue
+        $found = Find-ManagedSettings $registration.InstallLocation
+    }
+    if ($found) { $SettingsPath = $found }
+}
+
 $ollamaCommand = Get-Command ollama.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 $settings = [pscustomobject]@{
     RuntimeProfile = 'win-x64-cpu'
@@ -39,6 +61,8 @@ if ($Component -ne 'DotNet' -and (Test-Path -LiteralPath $SettingsPath -PathType
         if ($saved.PSObject.Properties.Name -contains $name -and $saved.$name) { $settings.$name = $saved.$name }
     }
     if ($saved.PythonPath -and -not $saved.RuntimeProfile) { $settings.RuntimeProfile = 'win-x64-cu130' }
+} elseif ($Component -in @('Check', 'Runtime', 'Driver', 'Models', 'QwenModel')) {
+    $settings.RuntimeProfile = & (Join-Path $PSScriptRoot 'Get-LiveLingoRuntimeProfile.ps1')
 }
 if ($settings.RuntimeProfile -notin @('win-x64-cpu', 'win-x64-rocm', 'win-x64-cu128', 'win-x64-cu130')) { throw 'Unknown ASR runtime profile.' }
 if (-not $settings.PythonPath) { $settings.PythonPath = Join-Path $resourceRoot "runtimes\$($settings.RuntimeProfile)\Scripts\python.exe" }

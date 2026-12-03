@@ -6,6 +6,41 @@ namespace LiveLingo.Runtime.Tests.Storage;
 /// <summary>验证真实文件原子设置保存和损坏保护，不启动模型。</summary>
 public sealed class DesktopSettingsStoreTests
 {
+    /// <summary>仅首次本地启动读取显卡预选；已保存的 CPU、既有安装配置、损坏文件及 API 渠道均跳过探测。</summary>
+    /// <returns>隔离配置目录内的读取与保存任务。</returns>
+    [Fact]
+    public async Task HardwareDefaultsApplyOnlyToFreshLocalSettings()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            var path = Path.Combine(directory.FullName, "settings.json");
+            var previous = Path.Combine(directory.FullName, "existing.json");
+            var calls = 0;
+            Func<CancellationToken, Task<DesktopSettings>> detect = _ =>
+            {
+                calls++;
+                return Task.FromResult(new DesktopSettings(runtimeProfile: "win-x64-cu128"));
+            };
+            var store = new DesktopSettingsStore(path, legacyPath: previous, detectInitialSettings: detect);
+            var api = new DesktopSettings { AsrBackend = ModelBackend.OpenAiCompatible };
+            Assert.Equal(api, (await new DesktopSettingsStore(path, api, detectInitialSettings: detect).LoadAsync(token)).Settings);
+            var fresh = (await store.LoadAsync(token)).Settings;
+            Assert.Equal("win-x64-cu128", fresh.RuntimeProfile);
+            Assert.Equal(DesktopSettings.GetManagedInterpreter(fresh.RuntimeProfile), fresh.PythonPath);
+            await new DesktopSettingsStore(previous).SaveAsync(new(), token);
+            Assert.Equal("win-x64-cpu", (await store.LoadAsync(token)).Settings.RuntimeProfile);
+            Assert.Equal(ModelBackend.Local, (await new DesktopSettingsStore(path, api, previous, detect).LoadAsync(token)).Settings.AsrBackend);
+            await store.SaveAsync(new(), token);
+            Assert.Equal("win-x64-cpu", (await store.LoadAsync(token)).Settings.RuntimeProfile);
+            await File.WriteAllTextAsync(path, "{", token);
+            Assert.NotNull((await store.LoadAsync(token)).Error);
+            Assert.Equal(1, calls);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     /// <summary>读取旧语言字段时保留其他设置，首次应用新选择后重启仍使用所选语言。</summary>
     /// <param name="previousLanguage">旧字段值，空引用表示旧文件缺少该字段。</param><returns>真实文件的迁移与保存检查。</returns>
     [Theory, InlineData("auto"), InlineData(null), InlineData("Japanese")]
@@ -116,30 +151,34 @@ public sealed class DesktopSettingsStoreTests
         finally { directory.Delete(recursive: true); }
     }
 
-    /// <summary>读取旧位置和自定义 cu130 解释器，首次保存写入新位置并优先使用新文件。</summary>
-    /// <returns>兼容迁移与新安装默认值的验证任务。</returns>
+    /// <summary>显式打开旧格式配置时复用原解释器，并在所选位置保存；默认配置独立读写。</summary>
+    /// <returns>在临时目录验证两份配置隔离及旧字段兼容的任务。</returns>
     [Fact]
-    public async Task LegacyPathAndCustomInterpreterSurviveUpgrade()
+    public async Task ExplicitLegacySettingsAndDefaultSettingsAreIndependent()
     {
         var root = Directory.CreateTempSubdirectory().FullName;
         var fresh = Path.Combine(root, "user data", "settings.json");
-        var legacy = Path.Combine(root, "legacy.json");
-        var store = new DesktopSettingsStore(fresh, legacyPath: legacy);
+        var legacy = Path.Combine(root, "old data", "settings.json");
+        var defaults = new DesktopSettingsStore(fresh);
+        var selected = new DesktopSettingsStore(legacy);
         var token = TestContext.Current.CancellationToken;
         try
         {
-            Assert.Equal("win-x64-cpu", (await store.LoadAsync(token)).Settings.RuntimeProfile);
             var custom = Path.Combine(root, "my environment", "Scripts", "python.exe");
-            await new DesktopSettingsStore(legacy).SaveAsync(new() { PythonPath = custom, FontSize = 37 }, token);
+            await selected.SaveAsync(new() { PythonPath = custom, FontSize = 37 }, token);
             var oldSettings = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(legacy, token))!.AsObject();
             Assert.True(oldSettings.Remove("RuntimeProfile")); var oldContent = oldSettings.ToJsonString();
             await File.WriteAllTextAsync(legacy, oldContent, token);
-            var loaded = await store.LoadAsync(token);
+            Assert.Equal("win-x64-cpu", (await defaults.LoadAsync(token)).Settings.RuntimeProfile);
+            Assert.False(File.Exists(fresh));
+            await defaults.SaveAsync(new() { FontSize = 31 }, token);
+            Assert.Equal(oldContent, await File.ReadAllTextAsync(legacy, token));
+            var loaded = await selected.LoadAsync(token);
             Assert.Null(loaded.Error); Assert.Equal("win-x64-cu130", loaded.Settings.RuntimeProfile);
             Assert.Equal(custom, loaded.Settings.PythonPath); Assert.Equal(37, loaded.Settings.FontSize);
-            await store.SaveAsync(loaded.Settings with { FontSize = 40 }, token);
-            Assert.Equal(40, (await store.LoadAsync(token)).Settings.FontSize);
-            Assert.Equal(oldContent, await File.ReadAllTextAsync(legacy, token));
+            await selected.SaveAsync(loaded.Settings with { FontSize = 40 }, token);
+            Assert.Equal(40, (await selected.LoadAsync(token)).Settings.FontSize);
+            Assert.Equal(31, (await defaults.LoadAsync(token)).Settings.FontSize);
         }
         finally { Directory.Delete(root, recursive: true); }
     }

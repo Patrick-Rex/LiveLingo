@@ -22,6 +22,7 @@ function Assert-SetupRejected {
 try {
     Copy-Item -LiteralPath (Join-Path $repo 'packaging/Install-LiveLingo.ps1') -Destination $scratch
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Install-LiveLingoDependencies.ps1') -Destination $scratch
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Get-LiveLingoRuntimeProfile.ps1') -Destination $scratch
     # The dummy installer must never be executed by CheckOnly or rejected requests.
     [IO.File]::WriteAllText((Join-Path $scratch 'LiveLingo-win-x64-Setup.exe'), 'not executable')
     $installer = Join-Path $scratch 'Install-LiveLingo.ps1'
@@ -43,8 +44,73 @@ try {
     if ([IO.File]::ReadAllText((Join-Path $destination 'user.txt')) -ne 'keep') { throw 'Existing file changed.' }
     $passed++
     $settings = Join-Path $scratch 'settings.json'
-    $fresh = & $dependencies -SettingsPath $settings -Component Check
-    if ($fresh -notcontains 'RuntimeProfile=win-x64-cpu') { throw 'Fresh installation must default to CPU.' }
+    # Isolate both the account directory and its registered installation.
+    $profileRoot = Join-Path $scratch 'user profile'
+    $localAppData = $env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA = $profileRoot
+        $profileData = Join-Path $profileRoot 'LiveLingoData\data'
+        New-Item -ItemType Directory -Force -Path $profileData | Out-Null
+        $profileSettings = Join-Path $profileData 'settings.json'
+        & {
+            $registeredRoot = Join-Path $scratch 'registered install\app\LiveLingo'
+            function Get-ItemProperty {
+                <# .SYNOPSIS Supplies an isolated per-user install registration to the setup entry point. #>
+                [CmdletBinding()] param([string]$LiteralPath)
+                if ($LiteralPath -eq 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\LiveLingo') {
+                    return [pscustomobject]@{ InstallLocation = $registeredRoot }
+                }
+                Microsoft.PowerShell.Management\Get-ItemProperty @PSBoundParameters
+            }
+            $firstRun = & $dependencies -Component Check
+            $missingModel = @($firstRun | Where-Object { $_.Component -eq 'ModelPath' -and !$_.Present })
+            if ($missingModel.Count -ne 1 -or (Test-Path -LiteralPath $profileSettings)) { throw 'Fresh profile used external settings or wrote settings.' }
+
+            $sharedData = New-Item -ItemType Directory -Force -Path (Join-Path $scratch 'registered install\data')
+            [IO.File]::WriteAllText((Join-Path $sharedData.FullName 'settings.json'), '{"RuntimeProfile":"win-x64-rocm"}')
+            $current = New-Item -ItemType Directory -Force -Path (Join-Path $registeredRoot 'current')
+            [IO.File]::WriteAllText((Join-Path $registeredRoot 'Update.exe'), '')
+            [IO.File]::WriteAllText((Join-Path $current.FullName 'LiveLingo.Desktop.Windows.exe'), '')
+            if ((& $dependencies -Component Check) -notcontains 'RuntimeProfile=win-x64-rocm') { throw 'Registered install settings were missed.' }
+
+            $runningRoot = Join-Path $scratch 'running install'
+            $runningScripts = New-Item -ItemType Directory -Force -Path (Join-Path $runningRoot 'current\scripts')
+            Copy-Item -LiteralPath $dependencies -Destination $runningScripts.FullName
+            $runningSetup = Join-Path $runningScripts.FullName 'Install-LiveLingoDependencies.ps1'
+            [IO.File]::WriteAllText((Join-Path $runningRoot 'Update.exe'), '')
+            [IO.File]::WriteAllText((Join-Path $runningRoot 'current\LiveLingo.Desktop.Windows.exe'), '')
+            $runningData = New-Item -ItemType Directory -Force -Path (Join-Path $runningRoot 'data')
+            [IO.File]::WriteAllText((Join-Path $runningData.FullName 'settings.json'), '{"RuntimeProfile":"win-x64-cu128"}')
+            if ((& $runningSetup -Component Check) -notcontains 'RuntimeProfile=win-x64-cu128') { throw 'Running install did not take priority.' }
+
+            [IO.File]::WriteAllText($profileSettings, '{"AsrBackend":1,"TranslationBackend":1}')
+            if ((& $runningSetup -Component Check) -match '^RuntimeProfile=') { throw 'Account settings were ignored.' }
+            [IO.File]::WriteAllText($settings, '{"RuntimeProfile":"win-x64-cpu"}')
+            if ((& $runningSetup -SettingsPath $settings -Component Check) -notcontains 'RuntimeProfile=win-x64-cpu') { throw 'Explicit settings did not override the account default.' }
+        }
+    } finally { $env:LOCALAPPDATA = $localAppData }
+    $passed++
+    $fresh = & $dependencies -SettingsPath (Join-Path $scratch 'fresh.json') -Component Check
+    $detected = & (Join-Path $scratch 'Get-LiveLingoRuntimeProfile.ps1')
+    if ($fresh -notcontains "RuntimeProfile=$detected") { throw 'Fresh installation did not use the detected profile.' }
+    . (Join-Path $scratch 'Get-LiveLingoRuntimeProfile.ps1')
+    $radeon = [pscustomobject]@{ Name='AMD Radeon RX 7900 XTX'; DriverVersion='32.0.23027.2005'; PNPDeviceID='PCI\VEN_1002&DEV_744C'; ConfigManagerErrorCode=0 }
+    if ((Select-LiveLingoRuntimeProfile '580.88, 12.0' @($radeon)) -ne 'win-x64-cu130' -or
+        (Select-LiveLingoRuntimeProfile '576.52, 8.9') -ne 'win-x64-cu128' -or
+        (Select-LiveLingoRuntimeProfile '580.88, 7.0') -ne 'win-x64-cu128' -or
+        (Select-LiveLingoRuntimeProfile '580.88, 6.1') -ne 'win-x64-cpu' -or
+        (Select-LiveLingoRuntimeProfile '551.00, 8.6' @($radeon)) -ne 'win-x64-rocm' -or
+        (Select-LiveLingoRuntimeProfile) -ne 'win-x64-cpu') { throw 'Incorrect CUDA/ROCm preference or CPU fallback.' }
+    $radeon.ConfigManagerErrorCode = 22
+    if ((Select-LiveLingoRuntimeProfile -RadeonDevices @($radeon)) -ne 'win-x64-cpu') { throw 'Disabled Radeon selected.' }
+    $radeon.ConfigManagerErrorCode = 0
+    $radeon.Name = 'AMD Radeon RX 7700 XT'
+    if ((Select-LiveLingoRuntimeProfile -RadeonDevices @($radeon)) -ne 'win-x64-cpu') { throw 'Unlisted Radeon selected.' }
+    $radeon.Name = 'AMD Radeon(TM) 890M Graphics'
+    if ((Select-LiveLingoRuntimeProfile '' @($radeon) 'AMD Ryzen AI 9 HX 370 w/ Radeon 890M') -ne 'win-x64-rocm') { throw 'Supported Ryzen APU missed.' }
+    $radeon.DriverVersion = '32.0.22000.1'
+    if ((Select-LiveLingoRuntimeProfile '' @($radeon) 'AMD Ryzen AI 9 HX 370') -ne 'win-x64-cpu') { throw 'Outdated AMD driver selected.' }
+    $passed++
     [IO.File]::WriteAllText($settings, '{"PythonPath":"relative\\python.exe"}')
     Assert-SetupRejected { & $dependencies -SettingsPath $settings -Component Runtime } 'local absolute'
     $old = & $dependencies -SettingsPath $settings -Component Check

@@ -57,7 +57,8 @@ public sealed class ViewTests
             Assert.Equal(ThemeVariant.Dark, overlay.RequestedThemeVariant);
             var text = overlay.GetVisualDescendants().OfType<TextBlock>().Where(x => x.IsEffectivelyVisible).Select(x => x.Text).ToArray();
             Assert.Contains("完整译文。", text);
-            Assert.Contains("已定稿", text);
+            Assert.DoesNotContain("已定稿", text);
+            Assert.Contains("定稿", AutomationProperties.GetHelpText(overlay.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Classes.Contains("translation"))));
             Assert.DoesNotContain(text, x => x is not null && (x.Contains("源 v", StringComparison.Ordinal) || x.Contains(vm.Status, StringComparison.Ordinal)));
 
             overlay.SetInteractive(true); overlay.UpdateLayout();
@@ -143,6 +144,8 @@ public sealed class ViewTests
         var row = new SubtitleRow(new(new(Guid.NewGuid(), 1), new(0, 16000), 2, 3, "原文", translation, translatedRevision,
             phase, translationState, null, BoundaryDecision.Pending));
         Assert.Equal(expected, row.StatusText);
+        var live = new LivePhraseItem(Assert.Single(row.Phrases));
+        Assert.Equal(translationState == TranslationState.Failed ? "翻译未完成" : "", live.StatusText);
         var history = new HistoryEntryItem(new(1, row.Segment), () => { });
         Assert.Equal(expected, history.StatusText);
         Assert.Contains("源 v2 / 字幕 v3", row.Detail);
@@ -367,6 +370,57 @@ public sealed class ViewTests
         finally { overlay.Close(); control.Close(); }
     }
 
+    /// <summary>末句从待译到显示上一版、再到单行译文定稿，主窗和浮窗保持行高与滚动偏移。</summary>
+    /// <param name="mode">浮窗显示双语或仅显示译文。</param>
+    [AvaloniaTheory, InlineData(Core.Desktop.SubtitleDisplayMode.Bilingual), InlineData(Core.Desktop.SubtitleDisplayMode.TranslationOnly)]
+    public void FillingSingleLineTranslationKeepsBothViewportsStill(Core.Desktop.SubtitleDisplayMode mode)
+    {
+        var vm = new DesktopViewModel(new FakeSession(), new FakeStore(), action => action());
+        const string translated = "这句翻译完成了。";
+        var rows = Enumerable.Range(1, 32).Select(i => new SubtitleRow(new(new(Guid.NewGuid(), 1), new(0, 16000),
+            1, 1, $"原文{i}。", translated, 1, SubtitlePhase.Final, TranslationState.Complete, null, BoundaryDecision.Pending))).ToArray();
+        var last = rows[^1];
+        rows[^1] = new(last.Segment with { Translation = null, TranslatedSourceRevision = null, Phase = SubtitlePhase.Draft, TranslationState = TranslationState.Pending });
+        vm.DisplayModeIndex = (int)mode;
+        vm.History = rows; vm.ResumeReadingCommand.Execute(null);
+        var main = new ControlWindow { DataContext = vm };
+        var overlay = new SubtitleWindow { DataContext = vm, Width = 400, Height = 180 };
+        overlay.ApplyAppearance(new() { DisplayMode = mode });
+        try
+        {
+            main.Show(); overlay.Show(); main.UpdateLayout(); overlay.UpdateLayout();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs(); main.UpdateLayout(); overlay.UpdateLayout();
+            var list = main.FindControl<ListBox>("HistoryList")!;
+            var phrases = overlay.FindControl<ItemsControl>("PhraseList")!;
+            var scroll = overlay.FindControl<ScrollViewer>("SubtitleScroll")!;
+            var mainPair = list.ContainerFromIndex(rows.Length - 1)!;
+            var overlayPair = phrases.ContainerFromIndex(rows.Length - 1)!;
+            var heights = (mainPair.Bounds.Height, overlayPair.Bounds.Height);
+            var offsets = (list.Scroll!.Offset.Y, scroll.Offset.Y);
+            Assert.True(offsets.Item1 > 0 && offsets.Item2 > 0);
+            foreach (var pair in new[] { mainPair, overlayPair })
+                Assert.DoesNotContain(pair.GetVisualDescendants().OfType<TextBlock>(), block => block.IsEffectivelyVisible && block.Text?.Contains("等待译文") == true);
+            var revising = rows[^1].Segment with { SourceRevision = 2, Phase = SubtitlePhase.Revised,
+                PreviousPhraseTranslations = [new("上一句原文。", translated)] };
+            var final = last.Segment with { SourceRevision = 2, TranslatedSourceRevision = 2 };
+            foreach (var segment in new[] { revising, final })
+            {
+                var updated = rows.ToArray(); updated[^1] = new(segment);
+                vm.History = updated; vm.OverlayRows = updated;
+                main.UpdateLayout(); overlay.UpdateLayout(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); main.UpdateLayout(); overlay.UpdateLayout();
+                Assert.Equal(heights.Item1, mainPair.Bounds.Height, 1); Assert.Equal(heights.Item2, overlayPair.Bounds.Height, 1);
+                Assert.Equal(offsets.Item1, list.Scroll.Offset.Y, 1); Assert.Equal(offsets.Item2, scroll.Offset.Y, 1);
+                foreach (var pair in new[] { mainPair, overlayPair })
+                {
+                    var visible = pair.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsEffectivelyVisible).Select(block => block.Text).ToArray();
+                    Assert.Contains(translated, visible);
+                    Assert.Equal(segment == revising, visible.Contains("上一版"));
+                }
+            }
+        }
+        finally { overlay.Close(); main.Close(); }
+    }
+
     /// <summary>向活动会话发送字幕快照，验证主窗回看、两窗返回未译的最新句及旧译文回填后的跟随位置。</summary>
     /// <returns>活动会话与两个实际字幕视口的验证任务。</returns>
     [AvaloniaFact]
@@ -388,13 +442,13 @@ public sealed class ViewTests
             control.Show(); overlay.Show(); control.UpdateLayout(); overlay.UpdateLayout();
             Assert.Equal(40, vm.LivePhrases.Count);
             Assert.Equal(sources[0], Assert.Single(vm.OverlayPhrases).Phrase.Source);
-            Assert.All(vm.LivePhrases, item => Assert.Equal("等待译文…", item.Phrase.Translation));
+            Assert.All(vm.LivePhrases, item => Assert.Null(item.Translation));
 
             segment = segment with { PhraseTranslations = translations[..20], SubtitleRevision = 3 };
             session.Publish(new(vm.SessionId, 2, new(identity, 2, false, [segment], []), "运行中", 0, true));
             control.UpdateLayout(); overlay.UpdateLayout();
             var latest = vm.LivePhrases[19].Phrase;
-            Assert.Equal((sources[19], translations[19].Translation), (latest.Source, latest.Translation));
+            Assert.Equal((sources[19], translations[19].Translation), (latest.Source, latest.TranslatedText));
             Assert.Equal(latest, vm.OverlayPhrases[^2].Phrase);
             Assert.Null(vm.OverlayPhrases[^1].Phrase.TranslatedText);
             var phrases = overlay.FindControl<ItemsControl>("PhraseList")!;
@@ -406,7 +460,7 @@ public sealed class ViewTests
             var top = pair.TranslatePoint(default, scroll)!.Value.Y;
             Assert.InRange(top, -1, scroll.Viewport.Height - pair.Bounds.Height + 1);
             var texts = pair.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
-            Assert.Equal(new[] { latest.Source, latest.Translation }, texts);
+            Assert.Equal(new[] { latest.Source, latest.TranslatedText }, texts);
             var list = control.FindControl<ListBox>("HistoryList")!;
             Assert.True(list.Scroll!.Offset.Y > 0);
             var listBar = list.GetVisualDescendants().OfType<ScrollBar>().Single(bar => bar.Orientation == Avalonia.Layout.Orientation.Vertical);
@@ -523,11 +577,13 @@ public sealed class ViewTests
             var scroll = overlay.FindControl<ScrollViewer>("SubtitleScroll")!;
             Assert.True(scroll.Offset.Y > 0);
             Assert.Equal("旧译20。", vm.OverlayPhrases[^1].Translation);
+            Assert.Equal("已移除", vm.OverlayPhrases[^1].RevisionLabel);
             vm.History = [new(segment with { PhraseTranslations = [new("新甲。", "译文甲。")] })];
             vm.OverlayRows = vm.History; overlay.UpdateLayout(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); overlay.UpdateLayout();
             Assert.Equal(0, scroll.Offset.Y);
             Assert.Equal("译文甲。", vm.OverlayPhrases[0].Translation);
             Assert.Equal("旧译2。", vm.OverlayPhrases[1].Translation);
+            Assert.Equal("上一版", vm.OverlayPhrases[1].RevisionLabel);
             vm.PauseFollowing(); vm.ResumeFollowingCommand.Execute(null);
             overlay.UpdateLayout(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); overlay.UpdateLayout();
             var latest = overlay.FindControl<ItemsControl>("PhraseList")!.ContainerFromIndex(1)!;
@@ -599,12 +655,12 @@ public sealed class ViewTests
             settings.FindControl<TabControl>("SettingsTabs")!.SelectedIndex = 1; control.UpdateLayout();
             var selector = settings.FindControl<ComboBox>("DisplayModeSelector")!;
             selector.SelectedIndex = 1; overlay.UpdateLayout();
-            Assert.False(source.IsVisible); Assert.True(translation.IsVisible); Assert.Equal("等待译文…", translation.Text);
+            Assert.False(source.IsEffectivelyVisible); Assert.True(translation.IsEffectivelyVisible); Assert.True(string.IsNullOrWhiteSpace(translation.Text));
             Assert.Equal(1, overlay.FindControl<ComboBox>("DisplayModeSelector")!.SelectedIndex);
             overlay.FindControl<ComboBox>("DisplayModeSelector")!.SelectedIndex = 2; overlay.UpdateLayout();
-            Assert.True(source.IsVisible); Assert.False(translation.IsVisible); Assert.Equal(2, selector.SelectedIndex);
+            Assert.True(source.IsEffectivelyVisible); Assert.False(translation.IsEffectivelyVisible); Assert.Equal(2, selector.SelectedIndex);
             selector.SelectedIndex = 0; overlay.UpdateLayout();
-            Assert.True(source.IsVisible); Assert.True(translation.IsVisible); Assert.Same(row, Assert.Single(vm.History));
+            Assert.True(source.IsEffectivelyVisible); Assert.True(translation.IsEffectivelyVisible); Assert.Same(row, Assert.Single(vm.History));
         }
         finally { vm.AppearanceChanged -= overlay.ApplyAppearance; overlay.Close(); control.Close(); }
     }

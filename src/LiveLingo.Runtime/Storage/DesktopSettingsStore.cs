@@ -7,8 +7,10 @@ namespace LiveLingo.Runtime.Storage;
 /// <summary>在设置文件同目录写入临时文件，再原子替换唯一设置文件。</summary>
 /// <param name="path">设置文件绝对路径。</param>
 /// <param name="initialSettings">仅设置文件不存在时采用的安装渠道默认值；不改变已有或损坏文件的恢复规则。</param>
-/// <param name="legacyPath">升级时可读取的旧版默认文件，仅在新位置尚无设置时使用。</param>
-public sealed class DesktopSettingsStore(string path, DesktopSettings? initialSettings = null, string? legacyPath = null) : IDesktopSettingsStore
+/// <param name="legacyPath">宿主从现有安装定位的设置文件，仅在所选位置没有配置时读取。</param>
+/// <param name="detectInitialSettings">本地安装首次读取且没有渠道默认值时，按本机硬件生成初始配置。</param>
+public sealed class DesktopSettingsStore(string path, DesktopSettings? initialSettings = null, string? legacyPath = null,
+    Func<CancellationToken, Task<DesktopSettings>>? detectInitialSettings = null) : IDesktopSettingsStore
 {
     private const int MaximumFileBytes = 256 * 1024;
     private readonly string path = ValidatePath(path);
@@ -19,7 +21,11 @@ public sealed class DesktopSettingsStore(string path, DesktopSettings? initialSe
         try
         {
             var source = !File.Exists(path) && legacyPath is not null ? legacyPath : path;
-            if (!File.Exists(source)) return new(initialSettings ?? new(), null);
+            if (!File.Exists(source))
+            {
+                if (initialSettings is not null || detectInitialSettings is null) return new(initialSettings ?? new(), null);
+                return new(await detectInitialSettings(cancellationToken).ConfigureAwait(false), null);
+            }
             if (new FileInfo(source).Length > MaximumFileBytes) throw new InvalidDataException("设置文件超过 256 KiB。");
             await using var stream = File.OpenRead(source);
             var settings = await JsonSerializer.DeserializeAsync(stream, DesktopSettingsJsonContext.Default.DesktopSettings, cancellationToken).ConfigureAwait(false)

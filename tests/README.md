@@ -30,7 +30,7 @@ dotnet test --project tests/LiveLingo.Windows.Tests/LiveLingo.Windows.Tests.cspr
 
 OwnedJobTests 会主动把测试哨兵句柄设为可继承，因此使用独占测试集合，避免同进程中并行执行的环境或安装探测继承该人工句柄。其余测试仍按原并行策略运行；保留真实管道、父孙进程归属、句柄白名单和退出断言。
 
-App 测试覆盖三一级页面、设置分类及设置专属应用栏、主题独立性、最小尺寸、档案选择与删除确认、固定内容导出、保存失败反馈、字幕跟随/回看/修订/撤销及语言切换。回看测试拖动解锁浮窗的滚动条读取首句，检查实时和历史正文中的状态、悬停及读屏信息。回归也覆盖待译末句、旧译文迟到、长句换行和锁定后的直接返回。原生验证的隔离目录支持向 `command.txt` 写入 `review-sample`，为合成会话加载 40 句有序字幕，第 40 句待译。小锁验证同一入口解锁与重新锁定、40 DIP 预留区不遮正文、按钮随字幕关闭；字幕在运行中可调，自动保存不包含未确认运行配置，两类保存串行，退出冲刷且保护损坏设置。
+App 测试覆盖三一级页面、设置分类及设置专属应用栏、主题独立性、最小尺寸、档案选择与删除确认、固定内容导出、保存失败反馈、字幕跟随/回看/修订/撤销及语言切换。回看测试拖动解锁浮窗的滚动条读取首句，检查实时和历史正文中的状态、悬停及读屏信息。布局测试比较待译短句回填前后两个窗口的行高与滚动偏移。回归也覆盖待译末句、旧译文迟到、长句换行和锁定后的直接返回。原生验证的隔离目录支持向 `command.txt` 写入 `review-sample`，为合成会话加载 40 句有序字幕，第 40 句待译。小锁验证同一入口解锁与重新锁定、40 DIP 预留区不遮正文、按钮随字幕关闭；字幕在运行中可调，自动保存不包含未确认运行配置，两类保存串行，退出冲刷且保护损坏设置。
 
 短句回归覆盖从识别到双语显示的各环节。Core 验证句末、引语、连续无标点长段、追加输入后的短句前缀与跨修订的逐句译文复用。Runtime 验证逐句回填、重复发言、尾句修订、翻译截断、切换模型和直播相邻短段的识别覆盖、2 秒短段重试失败后的缺口及续译。Windows 的 ApiSessionTests 通过本机 HTTP 检查每句的独立请求。App 的 ViewTests 用 40 句识别结果检查逐句跟随与回看，并在鼠标停留时检查控件身份、悬停、译文和无障碍版本提示的更新。DesktopBehaviorTests 覆盖重复快照及相同序号停止，验证实时停止标记和原有档案阶段。
 
@@ -70,19 +70,19 @@ $env:LIVELINGO_TEST_PROBE = (Resolve-Path tools/LiveLingo.Probe/bin/Release/net1
 
 ## 安装引导与增量更新
 
-MSIX 验证运行 `./scripts/Test-LiveLingoMsix.ps1 -Package './artifacts/msix/LiveLingo-0.2.6-win-x64-unsigned.msix'`（版本按实际修改），需要 Windows SDK MakeAppx；构建入口会自动运行同样检查。验证包含 SDK 解包、Windows 11 x64 full-trust 清单、独立 .NETCore 运行时及许可、必需载荷和禁止文件，不安装或启动包。使用 `--filter-class LiveLingo.Windows.Tests.DesktopUpdatesTests` 验证 MSIX 更新隔离，`LiveLingo.App.Tests.MaintenanceTests` 验证渠道提示及不发起 EXE 检查／下载，`LiveLingo.Runtime.Tests.Storage.DesktopSettingsStoreTests` 验证首次 API 默认和旧文件兼容；构建命令同上。真实安装及商店认证需另行验证。
+MSIX 验证运行 `./scripts/Test-LiveLingoMsix.ps1 -Package './artifacts/msix/LiveLingo-0.2.6-win-x64-unsigned.msix'`（版本按实际修改），需要 Windows SDK MakeAppx；构建入口会自动运行同样检查。验证包含 SDK 解包、Windows 11 x64 full-trust 清单、独立 .NETCore 运行时及许可、必需载荷和禁止文件，不安装或启动包。使用 `--filter-class LiveLingo.Windows.Tests.DesktopUpdatesTests` 验证 MSIX 更新隔离，`LiveLingo.App.Tests.MaintenanceTests` 验证渠道提示及不发起 EXE 检查／下载，`LiveLingo.Runtime.Tests.Storage.DesktopSettingsStoreTests` 验证首次 API 默认、首次本地设备预选及已保存配置的优先级；构建命令同上。真实安装及商店认证需另行验证。
 
 维护状态测试类 `LiveLingo.App.Tests.MaintenanceTests` 验证启动不下载、一次点击下载后请求安装、失败不重启、待应用设置保护、按缺项安装与关闭取消；`LiveLingo.Windows.Tests.EnvironmentCheckTests` 验证缺失和损坏模型提示，以及 Ollama 新版清单优先、旧版回退、错误新清单不回退和缺失 blob 拒绝。清单夹具不包含模型权重。`DependencySetupTests` 验证发现现有程序、保留已有路径，以及真实 PowerShell 的快照传递、错误与取消回收，不安装软件。沿用上文 MTP `--filter-class` 命令；多个类名作为独立参数传入。
 
 `Install-LiveLingoDependencies.ps1 -Component Check` 只报告路径，不安装。`Test-LiveLingoRelease.ps1 -FullPackage <full.nupkg>` 检查必要文件、外部依赖排除及唯一根应用清单；同时提供 `-PreviousPackage <旧full> -DeltaPackage <新delta>` 时，在隔离目录调用随包原生 Update.exe 还原差分并逐项校验内容。第三方 `.nuspec` 必须另存为 `.nuspec.xml`，以覆盖原生还原后清单选择与 CLI ZIP 顺序不同的回归。测试不安装程序、不启动模型，不能代替干净机器缺少 .NET/驱动的真实安装验收。发布命令见 [交付说明](../docs/packaging.md)。
 
-`scripts/Test-LiveLingoSetup.ps1` 可用 Windows PowerShell 5.1 或 PowerShell 7 执行，验证只检查不安装、C盘拒绝、旧 ZIP 混装拒绝、非空目录保护、错误资源路径拒绝和自定义模型缓存传播共6项，不下载依赖或修改正式安装。
+`scripts/Test-LiveLingoSetup.ps1` 可在 Windows PowerShell 5.1 或 PowerShell 7 运行。它在临时目录中检查安装路径、旧 ZIP 混装保护、账户配置与当前或已登记托管安装的查找顺序、显卡与驱动的配置匹配、已保存设备的优先级和自定义模型缓存。硬件用例覆盖 NVIDIA、AMD 独显及核显、旧驱动、停用设备和 CPU 回退。全程只运行检查。
 
 UpdateReleaseSourceTests 使用真实 SimpleWebSource 与假下载器，验证固定更新 Release 的清单和包路径、多版本 full/delta 保留、404/403/429 不回退其他来源及取消传播。
 
 `./scripts/Test-LiveLingoReleaseExport.ps1` 用隔离夹具检查普通下载仅安装包、完整历史更新清单保留、脚本排除、哈希一致、安装器产品／版本一致，以及坏哈希、缺失、越界、重复和拒绝覆盖。实际分流运行 `./scripts/Export-LiveLingoRelease.ps1 -Version 0.2.6 -ReleaseDirectory artifacts/releases`，只生成本地待发布目录，不上传。
 
-`scripts/Start-LiveLingo.ps1` 优先读取当前用户卸载记录中的安装位置，再查默认用户目录，最后兼容既有 D 盘目录；从安装根的 `LiveLingo.exe` 启动。显式 `-ApplicationDirectory` 也支持独立发布目录中的 `LiveLingo.Desktop.Windows.exe`。修改入口时分别核对 Windows PowerShell 5.1 与 PowerShell 7 的路径选择；脚本使用 ASCII 提示，兼容无 BOM 文本在 PowerShell 5.1 中的解析。
+`scripts/Start-LiveLingo.ps1` 优先读取当前用户卸载记录中的安装位置，再查当前账户的默认安装目录；从安装根的 `LiveLingo.exe` 启动。显式 `-ApplicationDirectory` 也支持独立发布目录中的 `LiveLingo.Desktop.Windows.exe`。修改入口时分别核对 Windows PowerShell 5.1 与 PowerShell 7 的路径选择；脚本使用 ASCII 提示，兼容无 BOM 文本在 PowerShell 5.1 中的解析。
 
 模型来源回归：App 的 ModelConfigurationTests 覆盖四种组合、整体 JSON 原子导入、表单切换、草稿/自动保存隔离、Headless 可见性，以及两阶段来源下拉的展开/悬停/取消、明确点击/键盘选择和收起后滚轮滚动页面而不改来源；Runtime 的 OpenAiApiTests 覆盖请求路径、Bearer、PCM16 WAV、结束状态、HTTP 错误、响应上限、取消与超时，DesktopSettingsStoreTests 覆盖旧设置和 API 字段持久化。Windows 的 EnvironmentCheckTests、ApiSessionTests 与 LocalPipelineModelsTests 覆盖按来源检查、全 API 无本地资产启动与已有本地清理路径。使用上文 MTP --filter-class 指定这些类；假传输与空输入宿主检查不代表真实服务商联调通过。
 

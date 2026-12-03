@@ -51,16 +51,16 @@ public sealed record SubtitleRow
     private IReadOnlyList<SubtitlePhraseRow> CreatePhrases()
     {
         var translations = Segment.PhraseTranslations;
+        var failed = Segment.TranslationState == TranslationState.Failed;
         var final = Segment.Phase == SubtitlePhase.Final && Segment.TranslationState == TranslationState.Complete &&
             Segment.TranslatedSourceRevision == Segment.SourceRevision;
         if (translations.IsDefaultOrEmpty && Segment.TranslatedSourceRevision == Segment.SourceRevision && Segment.Translation is { Length: > 0 } whole)
-            return [new(Segment.Key, 0, Source, whole, StatusText, Detail, final)];
+            return [new(Segment.Key, 0, Source, whole, StatusText, Detail, final) { TranslationFailed = failed }];
 
         var sources = SubtitlePhrases.Split(Source);
         var previous = Segment.PreviousPhraseTranslations;
         var count = Math.Max(sources.Length, previous.Length);
         var result = new List<SubtitlePhraseRow>(count);
-        var failed = Segment.TranslationState == TranslationState.Failed;
         var detail = Detail;
         for (var index = 0; index < count; index++)
         {
@@ -74,11 +74,12 @@ public sealed record SubtitleRow
                 var status = source is null ? "上一版 · 本次已移除" : failed ? "上一版 · 重译未完成" : "上一版 · 待更新";
                 var revision = source is null ? "当前识别已缩短" : $"当前识别：{source}";
                 result.Add(new(Segment.Key, index, old.Source, old.Translation, status, $"{detail} · {revision}", false, true)
-                    { CurrentSource = source });
+                    { CurrentSource = source, TranslationFailed = failed && source is not null });
             }
             else if (source is not null)
             {
-                result.Add(new(Segment.Key, index, source, null, failed ? "翻译未完成" : "等待译文", detail, false));
+                result.Add(new(Segment.Key, index, source, null, failed ? "翻译未完成" : "等待译文", detail, false)
+                    { TranslationFailed = failed });
             }
         }
         return result;
@@ -97,6 +98,9 @@ public sealed record SubtitlePhraseRow(SegmentKey Key, int Index, string Source,
 
     /// <summary>获取译文或当前等待提示。</summary>
     public string Translation => TranslatedText ?? "等待译文…";
+
+    /// <summary>区分翻译失败与仍可继续等待的未译短句。</summary>
+    public bool TranslationFailed { get; init; }
 }
 
 /// <summary>保持短句的显示项身份，原文、译文和版本修订时在现有控件上更新绑定。</summary>
@@ -104,15 +108,34 @@ public sealed record SubtitlePhraseRow(SegmentKey Key, int Index, string Source,
 public sealed partial class LivePhraseItem(SubtitlePhraseRow phrase) : ObservableObject
 {
     /// <summary>获取此位置最新的原译文及状态。</summary>
-    [NotifyPropertyChangedFor(nameof(StatusText)), NotifyPropertyChangedFor(nameof(Translation))]
+    [NotifyPropertyChangedFor(nameof(StatusText)), NotifyPropertyChangedFor(nameof(Translation)), NotifyPropertyChangedFor(nameof(RevisionLabel))]
     [ObservableProperty] public partial SubtitlePhraseRow Phrase { get; internal set; } = phrase;
     /// <summary>获取实时会话是否已经停止接收翻译。</summary>
-    [NotifyPropertyChangedFor(nameof(StatusText)), NotifyPropertyChangedFor(nameof(Translation))]
+    [NotifyPropertyChangedFor(nameof(StatusText)), NotifyPropertyChangedFor(nameof(Translation)), NotifyPropertyChangedFor(nameof(RevisionLabel))]
     [ObservableProperty] public partial bool Stopped { get; internal set; }
-    /// <summary>获取当前的阅读状态，停止后区分定稿、已译未定稿和缺少可用译文。</summary>
-    public string StatusText => Stopped && !Phrase.IsFinal
-        ? Phrase.IsPreviousTranslation ? "已停止 · 上一版译文" : Phrase.TranslatedText is null ? "已停止 · 翻译未完成" : "已停止 · 未定稿"
-        : Phrase.StatusText;
-    /// <summary>获取对应译文，尚未收到的译文在会话停止后结束等待。</summary>
-    public string Translation => Stopped && Phrase.TranslatedText is null ? "尚无译文" : Phrase.Translation;
+    /// <summary>显示失败或停止结果。常规进度可在字幕详情中读取。</summary>
+    public string StatusText
+    {
+        get
+        {
+            if (!Stopped) return Phrase.TranslationFailed && !Phrase.IsPreviousTranslation ? Phrase.StatusText : "";
+            if (Phrase.IsFinal) return Phrase.StatusText;
+            if (Phrase.IsPreviousTranslation) return "已停止 · 上一版译文";
+            return Phrase.TranslatedText is null ? "已停止 · 翻译未完成" : "已停止 · 未定稿";
+        }
+    }
+
+    /// <summary>获取实时译文，活动会话的待译位置由视图留出一行。</summary>
+    public string? Translation => Phrase.TranslatedText ?? (Stopped ? "尚无译文" : null);
+
+    /// <summary>在固定宽度的旁注中区分旧译状态，使标记变更时译文的可用宽度保持一致。</summary>
+    public string RevisionLabel
+    {
+        get
+        {
+            if (Stopped || !Phrase.IsPreviousTranslation) return "";
+            if (Phrase.CurrentSource is null) return "已移除";
+            return Phrase.TranslationFailed ? "失败" : "上一版";
+        }
+    }
 }

@@ -57,11 +57,15 @@
           <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate DataType="vm:LivePhraseItem">
-              <StackPanel Spacing="4" Margin="0,4,0,8">
+              <StackPanel Spacing="4" Margin="0,4,0,8" ToolTip.Tip="{Binding Phrase.Detail}">
                 <TextBlock Classes="source" IsVisible="{DynamicResource SourceVisible}" FontSize="{DynamicResource SourceFontSize}"
                            Text="{Binding Phrase.Source}" TextWrapping="Wrap" Foreground="#C4D2DF" />
-                <TextBlock Classes="translation" IsVisible="{DynamicResource TranslationVisible}" FontSize="{DynamicResource TranslationFontSize}"
-                           Text="{Binding Translation}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="White" />
+                <Grid ColumnDefinitions="*,36" ColumnSpacing="4" IsVisible="{DynamicResource TranslationVisible}">
+                  <TextBlock Classes="translation" FontSize="{DynamicResource TranslationFontSize}" Text="{Binding Translation, TargetNullValue='&#160;'}"
+                             TextWrapping="Wrap" FontWeight="SemiBold" Foreground="White" AutomationProperties.HelpText="{Binding Phrase.Detail}" />
+                  <TextBlock Grid.Column="1" Text="{Binding RevisionLabel}" FontSize="12" HorizontalAlignment="Right" Foreground="#A9BBCB"
+                             IsVisible="{Binding RevisionLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" ToolTip.Tip="{Binding Phrase.StatusText}" />
+                </Grid>
                 <TextBlock Classes="subtitle-state" Text="{Binding StatusText}" FontSize="12" Foreground="#A9BBCB"
                            IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               </StackPanel>

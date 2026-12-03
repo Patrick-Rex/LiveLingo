@@ -12,6 +12,17 @@ namespace LiveLingo.Desktop.Windows;
 /// <param name="contentRoot">当前程序内容目录。</param>
 public sealed partial class DesktopEnvironment(string contentRoot) : IDesktopEnvironment
 {
+    /// <summary>安装后的首次本地启动使用与依赖安装脚本相同的硬件检测选择识别环境。</summary>
+    /// <param name="cancellationToken">启动生命周期；取消时回收检测进程。</param><returns>具有匹配解释器路径的初始设置。</returns>
+    internal async Task<DesktopSettings> DetectInitialSettingsAsync(CancellationToken cancellationToken)
+    {
+        var script = Path.Combine(contentRoot, "scripts", "Get-LiveLingoRuntimeProfile.ps1");
+        var shell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        var result = await ProbeAsync("识别设备", shell,
+            ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], cancellationToken).ConfigureAwait(false);
+        return result.Ready && DesktopSettings.IsSupportedRuntime(result.Message) ? new(runtimeProfile: result.Message) : new();
+    }
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<EnvironmentCheck>> CheckAsync(DesktopSettings settings, CancellationToken cancellationToken)
     {

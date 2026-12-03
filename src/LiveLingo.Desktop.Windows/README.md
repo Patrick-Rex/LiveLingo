@@ -16,11 +16,11 @@ DesktopSession 为实时应用采集启用相邻短段续接，持续语音或�
 
 OverlayBridge 负责 HWND、缩放与工作区位置。即时外观调整保留窗口位置，布局变化由视图模型合并保存。锁定时正文保持鼠标穿透，右上角小锁占用独立的 40×40 DIP 从属窗口。锁定且处于回看状态时，“回到最新”使用另一个 128×40 DIP 从属窗口。两个按钮窗口均按布局预留区的屏幕坐标定位，接受点击并保持前台应用的焦点。点击“回到最新”后，浮窗滚到最新有效识别句，隐藏返回按钮并保持锁定。解锁后可用正文滚轮回看、Ctrl+滚轮调字号、拖动窗口或调整边角尺寸。
 
-新安装的设置默认位于 `%LOCALAPPDATA%\LiveLingoData\data\settings.json`；可用 `--settings <绝对JSON路径>` 指定独立配置。升级继续读取已有设置和自定义路径。显式 `--verify <新目录> --settings <独立JSON路径> --seconds 20` 用于合成窗口检查，附加 `--wave <PCM16 WAV>` 或 `--target <PID>` 才启动真实模型。验证历史固定写到 `<验证目录>.data/history`，即使测试修改 DataPath 也不会切回用户历史；合成样稿只在验证入口建立。诊断结果不进入 Git。
+新安装的设置默认位于 `%LOCALAPPDATA%\LiveLingoData\data\settings.json`；可用 `--settings <绝对JSON路径>` 指定独立配置。未指定路径且账户默认文件缺失时，依次从正在运行和当前账户登记的托管安装查找配置，位置规则见[用户指南](../../packaging/USER-GUIDE.md#首次准备依赖)。没有找到配置时，EXE 版调用与依赖安装工具共用的检测脚本，根据显卡和驱动预选本地识别环境。检测有超时，失败时选 CPU。升级继续读取已有设置和自定义路径。显式 `--verify <新目录> --settings <独立JSON路径> --seconds 20` 用于合成窗口检查，附加 `--wave <PCM16 WAV>` 或 `--target <PID>` 才启动真实模型。验证历史固定写到 `<验证目录>.data/history`，即使测试修改 DataPath 也不会切回用户历史；合成样稿只在验证入口建立。诊断结果不进入 Git。
 
 验证模式使用 Avalonia 12 的 `PngBitmapEncoderOptions.Default` 保存 PNG，覆盖三个一级页面和设置分类的浅深主题、默认及最小尺寸，以及字幕锁定和解锁的组合渲染图。合成窗口可接收 `review-sample` 命令装入 40 条字幕。`subtitle-controls.json` 核对独立按钮的 HWND 样式、与布局预留区的对齐、随浮窗显隐和锁定时执行返回命令后的状态。原生脚本使用独立的 `<OutputDirectory>.settings.json`，手动验证也应显式传入独立 `--settings` 路径。桌面上的跨进程鼠标穿透、实际拖动与多屏 DPI 仍需通过真实输入和显示器另行验收。
 
-单 EXE 首次安装默认使用用户应用目录；仓库 Start-LiveLingo.ps1 优先读取卸载记录，再查用户目录和既有 D 盘 app/LiveLingo，从安装根的稳定启动器打开。旧 ZIP 使用 app/desktop，迁移并确认更新正常后可清理。发布按 win-x64 选择平台资产并排除PDB。源码构建不会更新已安装程序，设置与模型保留在程序目录外，托管安装 packages 中的当前完整包用于后续差分还原。完整操作参见 [使用指南](../../packaging/USER-GUIDE.md) 和 [打包、替换与回退](../../docs/packaging.md)。
+单 EXE 首次安装默认使用用户应用目录；仓库 Start-LiveLingo.ps1 优先读取卸载记录，再查当前账户的默认安装目录，从安装根的稳定启动器打开。旧 ZIP 使用 app/desktop，迁移并确认更新正常后可清理。发布按 win-x64 选择平台资产并排除PDB。源码构建不会更新已安装程序，设置与模型保留在程序目录外，托管安装 packages 中的当前完整包用于后续差分还原。完整操作参见 [使用指南](../../packaging/USER-GUIDE.md) 和 [打包、替换与回退](../../docs/packaging.md)。
 
 DesktopEnvironment 提供有限输出、15秒超时且可取消的 Python/驱动初检，本地模型只检查清单身份及长度；真实加载仍由会话负责。DesktopUpdates 隔离 Velopack，固定 GitHub 稳定源，元数据最多4 MiB、单请求30秒，更新包最多1 GiB、下载30分钟。Program 在创建宿主前禁用启动自动应用；用户请求安装后，DesktopApplication 先取消维护任务、结束既有退出流程，成功才调用等待退出的更新器，并保留原始启动参数。Velopack 使用 app/LiveLingo/current 与 packages；模型、设置和历史位于外部。
 

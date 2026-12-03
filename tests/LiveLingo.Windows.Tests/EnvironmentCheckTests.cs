@@ -6,6 +6,29 @@ namespace LiveLingo.Windows.Tests;
 /// <summary>验证环境初检不把空模型目录当作可用依赖。</summary>
 public sealed class EnvironmentCheckTests
 {
+    /// <summary>宿主从包内脚本接收预选配置，并在检测输出无法识别时恢复 CPU。</summary>
+    /// <returns>在独立目录执行检测子进程的任务。</returns>
+    [Fact]
+    public async Task FirstRunUsesBundledProfileProbe()
+    {
+        const string script = "Get-LiveLingoRuntimeProfile.ps1";
+        Assert.True(File.Exists(Path.Combine(AppContext.BaseDirectory, "scripts", script)));
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            var path = Path.Combine(root.CreateSubdirectory("scripts").FullName, script);
+            var environment = new DesktopEnvironment(root.FullName);
+            await File.WriteAllTextAsync(path, "'win-x64-rocm'", token);
+            var settings = await environment.DetectInitialSettingsAsync(token);
+            Assert.Equal("win-x64-rocm", settings.RuntimeProfile);
+            Assert.Equal(DesktopSettings.GetManagedInterpreter("win-x64-rocm"), settings.PythonPath);
+            await File.WriteAllTextAsync(path, "'unknown'", token);
+            Assert.Equal("win-x64-cpu", (await environment.DetectInitialSettingsAsync(token)).RuntimeProfile);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     /// <summary>既定 12B 清单的原始字节文本，不含权重或本机路径。</summary>
     private const string TranslationManifest = """
         {"schemaVersion":2,"mediaType":"application/vnd.docker.distribution.manifest.v2+json","config":{"mediaType":"application/vnd.docker.container.image.v1+json","digest":"sha256:e77c8f2cf3d1d99e8c436bf03949400e0b1b4eefcec5515e299f785dca234f1a","size":490},"layers":[{"mediaType":"application/vnd.ollama.image.model","digest":"sha256:1b2b95e2f0eb9a98a839249ed41dfca71b300f9c389e14581210649fada910ed","size":8109818272},{"mediaType":"application/vnd.ollama.image.template","digest":"sha256:e0a42594d802e5d31cdc786deb4823edb8adff66094d49de8fffe976d753e348","size":358},{"mediaType":"application/vnd.ollama.image.license","digest":"sha256:3e2c24001f9ef57bf7ec959a3658fbb49cdad113cdf394c264da9d16f9bdd132","size":8431},{"mediaType":"application/vnd.ollama.image.params","digest":"sha256:339e884a40f6708bc761d367f0c08e448d5bb6f16b3961c340e44e0e4835a004","size":61}]}

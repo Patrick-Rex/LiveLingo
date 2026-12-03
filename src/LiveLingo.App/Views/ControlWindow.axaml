@@ -61,7 +61,11 @@
                   <ListBox.ItemTemplate><DataTemplate DataType="vm:LivePhraseItem">
                     <StackPanel Spacing="3" ToolTip.Tip="{Binding Phrase.Detail}">
                       <TextBlock Text="{Binding Phrase.Source}" TextWrapping="Wrap" Foreground="{DynamicResource DesktopSecondaryText}" />
-                      <TextBlock Text="{Binding Translation}" TextWrapping="Wrap" FontSize="19" AutomationProperties.HelpText="{Binding Phrase.Detail}" />
+                      <Grid ColumnDefinitions="*,36" ColumnSpacing="4">
+                        <TextBlock Text="{Binding Translation, TargetNullValue='&#160;'}" TextWrapping="Wrap" FontSize="19" AutomationProperties.HelpText="{Binding Phrase.Detail}" />
+                        <TextBlock Grid.Column="1" Text="{Binding RevisionLabel}" FontSize="12" HorizontalAlignment="Right" Foreground="{DynamicResource DesktopSecondaryText}"
+                                   IsVisible="{Binding RevisionLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" ToolTip.Tip="{Binding Phrase.StatusText}" />
+                      </Grid>
                       <TextBlock Text="{Binding StatusText}" Classes="caption" IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     </StackPanel>
                   </DataTemplate></ListBox.ItemTemplate>
